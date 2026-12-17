@@ -605,6 +605,17 @@ function divisionRoleName(division, roleId) {
   return (division?.roles || []).find(r => String(r.roleId ?? r.id) === String(roleId))?.name || `Cargo ${roleId}`;
 }
 function divisionRoleId(role) { return String(role.roleId ?? role.id); }
+// Regra das divisões: o responsável pode dar qualquer cargo ABAIXO do próprio cargo na sequência da divisão.
+// Ex.: Supervisor Geral dá de Supervisor para baixo; Criador dá de Dono(s) para baixo; ninguém dá Criador.
+function divisionActorIndex(division, actorRoleIds) {
+  const order = (division.promotionOrderRoleIds || []).map(String);
+  return Math.max(-1, ...(actorRoleIds || []).map(id => order.indexOf(String(id))));
+}
+function divisionAssignableRoleIds(division, actorRoleIds) {
+  const order = (division.promotionOrderRoleIds || []).map(String);
+  const actorIndex = divisionActorIndex(division, actorRoleIds);
+  return actorIndex > 0 ? order.slice(0, actorIndex) : [];
+}
 function listGroupRoleIds(entry) {
   const candidates = [];
   if (entry) {
@@ -824,37 +835,42 @@ async function assignRoleToUserInGroup(userId, groupId, roleId) {
   const assigned = await cloudAssignRoleInGroup(groupId,membershipId,roleId,'assignRole');
   return {membership,assigned,rolePath};
 }
-async function promoteInDivision(actor, targetUsername, division) {
+async function promoteInDivision(actor, targetUsername, division, requestedRoleId, actorRoleIds) {
   if (promotionInProgress) throw new Error('Outra promoção está sendo processada. Aguarde e tente novamente.');
   promotionInProgress = true;
   try {
     if (!OPEN_CLOUD_API_KEY) throw new Error('Falta configurar ROBLOX_OPEN_CLOUD_API_KEY no Render para alterar cargos de verdade.');
     const profile = await findRobloxUser(targetUsername);
-    if (profile.id === Number(actor.id)) throw new Error('Você não pode promover a própria conta.');
+    if (profile.id === Number(actor.id)) throw new Error('Você não pode alterar o próprio cargo.');
     const cooldownRemaining = 3*60*1000 - (Date.now()-lastPromotionAt);
     if (lastPromotionAt && cooldownRemaining > 0) throw new Error(`O intervalo global está ativo. Aguarde ${Math.ceil(cooldownRemaining/60000)} minuto(s).`);
+    const order = (division.promotionOrderRoleIds || []).map(String);
+    const actorIndex = divisionActorIndex(division, actorRoleIds);
+    const assignable = divisionAssignableRoleIds(division, actorRoleIds);
+    if (!assignable.length) throw new Error(`Seu cargo em ${division.code} não permite dar cargos.`);
     const membershipInfo = await getUserRolesInGroup(profile.id,division.groupId);
     if (!membershipInfo.member) throw new Error(`${profile.username} ainda não é membro de ${division.code}.`);
-    const order = (division.promotionOrderRoleIds || []).map(String);
     const currentRoles = membershipInfo.roleIds.filter(id=>order.includes(String(id)));
-    if (!currentRoles.length) throw new Error(`Não consegui identificar o cargo atual de ${profile.username} em ${division.code}.`);
-    const currentId = currentRoles.sort((a,b)=>order.indexOf(a)-order.indexOf(b)).at(-1);
-    if (!(division.promotionOrderRoleIds || []).map(Number).some(id=>Number(id)===Number(currentId))) throw new Error('A patente atual não consta na sequência de promoção configurada.');
-    const currentIndex = order.indexOf(currentId);
-    const nextId = order[currentIndex+1];
-    if (!nextId) throw new Error(`${profile.username} já está no último cargo configurado de ${division.code}.`);
+    const currentId = currentRoles.sort((a,b)=>order.indexOf(a)-order.indexOf(b)).at(-1) || null;
+    const currentIndex = currentId ? order.indexOf(currentId) : -1;
+    if (currentIndex >= actorIndex) throw new Error(`${profile.username} tem cargo igual ou acima do seu em ${division.code}; você não pode alterar o cargo dele.`);
+    // Sem cargo escolhido, mantém o comportamento antigo: sobe um cargo.
+    const targetId = requestedRoleId ? String(requestedRoleId) : order[currentIndex + 1];
+    if (!targetId || !order.includes(targetId)) throw new Error(`Escolha um cargo válido de ${division.code}.`);
+    if (!assignable.includes(targetId)) throw new Error(`Você só pode dar cargos abaixo do seu (até ${divisionRoleName(division, assignable.at(-1))}) em ${division.code}.`);
+    if (targetId === currentId) throw new Error(`${profile.username} já está em ${divisionRoleName(division,targetId)}.`);
     const membership = await getCloudMembershipForGroup(profile.id,division.groupId);
     const membershipId = membershipIdFrom(membership);
     if (!membershipId) throw new Error('Não consegui localizar a associação na Open Cloud. Confira permissões para esse grupo.');
-    await cloudAssignRoleInGroup(division.groupId,membershipId,nextId,'assignRole');
+    await cloudAssignRoleInGroup(division.groupId,membershipId,targetId,'assignRole');
     const assigned = Array.isArray(membership?.roles) ? membership.roles : [];
-    const oldPath = `groups/${division.groupId}/roles/${currentId}`;
-    if (assigned.includes(oldPath)) {
+    if (currentId && assigned.includes(`groups/${division.groupId}/roles/${currentId}`)) {
       try { await cloudAssignRoleInGroup(division.groupId,membershipId,currentId,'unassignRole'); }
-      catch (error) { try { await cloudAssignRoleInGroup(division.groupId,membershipId,nextId,'unassignRole'); } catch (_) {} throw new Error('Não consegui remover o cargo anterior; a nova atribuição foi revertida quando possível. ' + error.message); }
+      catch (error) { try { await cloudAssignRoleInGroup(division.groupId,membershipId,targetId,'unassignRole'); } catch (_) {} throw new Error('Não consegui remover o cargo anterior; a nova atribuição foi revertida quando possível. ' + error.message); }
     }
     lastPromotionAt = Date.now(); persistJson(COOLDOWN_PATH,{lastPromotionAt,updatedAt:new Date(lastPromotionAt).toISOString()});
-    const result = {userId:profile.id,username:profile.username,displayName:profile.displayName,division:division.code,groupId:division.groupId,fromRole:divisionRoleName(division,currentId),toRole:divisionRoleName(division,nextId),fromRoleId:Number(currentId),toRoleId:Number(nextId),status:'success'};
+    const fromRole = currentId ? divisionRoleName(division,currentId) : (membershipInfo.roleName || 'Membro');
+    const result = {userId:profile.id,username:profile.username,displayName:profile.displayName,division:division.code,groupId:division.groupId,fromRole,toRole:divisionRoleName(division,targetId),fromRoleId:currentId ? Number(currentId) : null,toRoleId:Number(targetId)};
     saveDivisionEvent({kind:'promotion',actorId:actor.id,actor:actor.username,division:division.code,groupId:division.groupId,...result});
     return result;
   } finally {
@@ -1015,6 +1031,12 @@ async function route(req, res) {
   if (req.method === 'GET' && pathname === '/api/divisions/config') {
     const current = requireAuthenticated(req,res); if (!current) return;
     const divisions = (divisionConfig.divisions||[]).map(d=>({code:d.code,name:d.name,groupId:d.groupId,roles:d.roles.map(r=>({roleId:Number(r.roleId ?? r.id),name:r.name,rank:Number(r.rank||0)})),joinRoleIds:(d.joinRoleIds||[]).map(Number),promoterRoleIds:d.promoterRoleIds||[],promotionOrderRoleIds:d.promotionOrderRoleIds||[],cdeMaxRoleId:d.cdeMaxRoleId,cdeMaxRoleName:divisionRoleName(d,d.cdeMaxRoleId)}));
+    for (const d of divisions) {
+      if (!(current.session.user.divisionPromoterCodes || []).includes(d.code)) { d.assignableRoleIds = []; continue; }
+      const division = getDivisionByCode(d.code);
+      try { const info = await getUserRolesInGroup(current.session.user.id, division.groupId); d.assignableRoleIds = divisionAssignableRoleIds(division, info.roleIds).map(Number); }
+      catch (_) { d.assignableRoleIds = []; }
+    }
     const mainGroup = {code:'EB',name:'Exército Brasileiro',groupId:GROUP_ID,roles:(cargoConfig.roles||[]).map(r=>({roleId:Number(r.id ?? r.roleId),name:r.name,rank:Number(r.rank||0)})),joinRoleIds:[843650047]};
     return send(res,200,{ok:true,mainGroup,divisions});
   }
@@ -1038,8 +1060,9 @@ async function route(req, res) {
     const username = typeof body.username==='string' ? body.username.trim() : '';
     if (!validUsername(username)) return jsonError(res,400,'Digite um nome de usuário Roblox válido.');
     try {
-      const result = await promoteInDivision(current.session.user,username,division);
-      return send(res,200,{ok:true,result,message:`${result.username} foi promovido de ${result.fromRole} para ${result.toRole} em ${division.code}.`});
+      const requestedRoleId = /^\d+$/.test(String(body.roleId || '')) ? String(body.roleId) : null;
+      const result = await promoteInDivision(current.session.user,username,division,requestedRoleId,current.divisionRoleInfo?.roleIds || []);
+      return send(res,200,{ok:true,result,message:`${result.username} agora é ${result.toRole} em ${division.code} (antes: ${result.fromRole}).`});
     } catch (error) { return jsonError(res,/Open Cloud|Falta configurar|Não consegui localizar a associação/i.test(error.message)?503:400,error.message); }
   }
   if (req.method === 'GET' && pathname === '/api/cgex/config') {
