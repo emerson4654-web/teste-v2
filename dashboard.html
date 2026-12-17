@@ -221,7 +221,7 @@
    const authorized=!!currentUser?.canPromote;
    grid.innerHTML=`
     <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 3 minutos.</div>
-    ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Os campos ficam visíveis, mas o servidor só executa a promoção quando seu cargo estiver autorizado. Configure o ID do cargo promotor em EB_PROMOTER_ROLE_IDS no Render. Não use o ID de um cargo bloqueado para receber promoção.</div>'}
+    ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Somente militares com patente de Aspirante a Oficial ou acima no grupo EB podem entregar patente. O site confere seu cargo direto no grupo do Roblox.</div>'}
     <div class="promotion-layout" style="grid-column:1/-1">
      <section class="promotion-card">
       <h3>Registrar treinamento e entregar patente</h3>
@@ -233,7 +233,7 @@
       <div id="promotionMessage" class="promotion-message" role="status" aria-live="polite"></div>
       ${currentUser.promotionApiConfigured?'':'<div class="promotion-config-warning">A identificação de patente pode ser exibida, mas a promoção real ainda exige configurar a variável secreta ROBLOX_OPEN_CLOUD_API_KEY no Render.</div>'}
      </section>
-     <aside class="promotion-card promotion-rules"><strong>Regras de promoção</strong><ul><li>O site consulta a patente atual no grupo do Roblox.</li><li>Cada militar sobe apenas uma posição na sequência configurada em <code>cargos_eb.json</code>.</li><li>Elite Real, Comando, Administração e todos os cargos da faixa protegida até Criador não podem receber promoção.</li><li>Você não pode promover a própria conta.</li><li>A chave Open Cloud fica no Render, nunca no navegador.</li><li>Foto e observações são anexadas ao registro de cada envio.</li></ul></aside>
+     <aside class="promotion-card promotion-rules"><strong>Regras de promoção</strong><ul><li>O site consulta os cargos e a patente atual direto no grupo EB do Roblox.</li><li>Quem pode entregar patente: Aspirante a Oficial ou acima no grupo.</li><li>Pode ser entregue qualquer patente até Marechal. Nenhuma patente acima de Marechal pode ser entregue por aqui.</li><li>Cada militar sobe apenas uma posição na hierarquia do grupo; Vice Presidente e Presidente são pulados (General do Exército sobe para Marechal).</li><li>Quem já é Marechal ou ocupa Elite, Comando, Administração ou cargos acima não pode receber promoção.</li><li>Você não pode promover a própria conta.</li><li>A chave Open Cloud fica no Render, nunca no navegador.</li><li>Foto e observações são anexadas ao registro de cada envio.</li></ul></aside>
     </div>
     <section class="promotion-card" style="grid-column:1/-1;margin-top:15px"><h3>Últimas entregas de patente</h3><div id="promotionHistory" class="promotion-history"></div></section>`;
    $('#addMilitary').addEventListener('click',async()=>{

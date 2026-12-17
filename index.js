@@ -131,6 +131,40 @@ const CDP_REQUIRED_HOURS_BY_ROLE_ID = new Map(Object.entries({
   '845856000':48, '842814077':51, '842498073':54, '845218008':57, '845208002':60,
   '843610097':63, '845270007':66, '845586003':69, '843044094':72, '842446075':72
 }).map(([id,hours]) => [id, Number(hours)]));
+// Cargos consultados ao vivo no grupo EB (groups.roblox.com). O cargos_eb.json só é usado se a consulta falhar.
+const MIN_PROMOTER_ROLE_ID = '844150047';   // [ASP] Aspirante a Oficial: dele para cima pode entregar patente
+const GEN_EX_ROLE_ID = '842814077';         // [GEN-EX] General do Exército
+const MARECHAL_ROLE_ID = '845208002';       // [MAR] Marechal: patente máxima que pode ser entregue
+const SKIP_ROLE_IDS = (cargoConfig.promotionRules?.skipRoleIds || [842498073,845218008]).map(String); // V-PRES e PRES são pulados
+const liveRoleRank = new Map();
+let liveRolesLoadedAt = 0;
+async function refreshLiveGroupRoles() {
+  try {
+    const result = await robloxFetch(`${GROUPS_API_BASE}/v1/groups/${GROUP_ID}/roles`, {method:'GET'});
+    const roles = (Array.isArray(result.roles) ? result.roles : []).map(r => ({id:Number(r.id),name:String(r.name || ''),rank:Number(r.rank || 0),memberCount:Number(r.memberCount || 0)}));
+    const genEx = roles.find(r => String(r.id) === GEN_EX_ROLE_ID), marechal = roles.find(r => String(r.id) === MARECHAL_ROLE_ID);
+    if (!roles.length || !genEx || !marechal) throw new Error('lista de cargos do grupo incompleta');
+    roles.sort((a,b) => a.rank - b.rank);
+    liveRoleRank.clear(); roles.forEach(r => liveRoleRank.set(String(r.id), r.rank));
+    roleById.clear(); roles.forEach(r => roleById.set(String(r.id), r));
+    cargoConfig.roles = roles;
+    // Sequência: do primeiro cargo (rank 1) até General do Exército, pulando V-PRES/PRES, e por último Marechal.
+    const order = roles.filter(r => r.rank >= 1 && r.rank <= genEx.rank && !SKIP_ROLE_IDS.includes(String(r.id)) && !blockedRoleIds.has(String(r.id)))
+      .map(r => String(r.id) === GEN_EX_ROLE_ID ? {id:r.id,name:r.name,aliasRoleIds:SKIP_ROLE_IDS.map(Number)} : {id:r.id,name:r.name});
+    order.push({id:marechal.id,name:marechal.name});
+    promotionOrder.splice(0, promotionOrder.length, ...order);
+    liveRolesLoadedAt = Date.now();
+    console.log(`Cargos do grupo EB consultados ao vivo: ${roles.length} cargos, ${order.length} na sequência de promoção.`);
+  } catch (error) {
+    console.error('Não foi possível consultar os cargos do grupo EB; usando cargos_eb.json:', error.message);
+  }
+}
+function roleRankOf(roleId) {
+  const live = liveRoleRank.get(String(roleId));
+  if (live != null) return live;
+  const cfg = roleById.get(String(roleId));
+  return cfg && Number.isFinite(Number(cfg.rank)) ? Number(cfg.rank) : null;
+}
 let lastPromotionAt = Number(loadJsonFile(COOLDOWN_PATH, {lastPromotionAt:0}).lastPromotionAt || 0);
 let promotionInProgress = false;
 function loadCdpStore() {
@@ -407,15 +441,23 @@ async function getUserGroupRoleInfo(userId) {
   }
   const idx = blocked ? null : current.index;
   const nextRole = idx != null && idx >= 0 ? (promotionOrder[idx + 1] || null) : null;
-  const nextRoleName = nextRole ? ((isBlockedRoleId(nextRole.id) || isBlockedRoleName(nextRole.name)) ? 'Promoção bloqueada' : nextRole.name) : null;
+  const nextRoleName = nextRole ? ((String(nextRole.id) !== MARECHAL_ROLE_ID && (isBlockedRoleId(nextRole.id) || isBlockedRoleName(nextRole.name))) ? 'Promoção bloqueada' : nextRole.name) : null;
   return {
     member:true, roleId:current.roleId, roleName, rankIndex:idx, nextRoleName,
+    groupRank:Math.max(0, ...candidates.map(c => roleRankOf(c.id) ?? Number(c.rank || 0)).filter(Number.isFinite)),
     roleIds, blocked, cloudMembership, publicRole:entry?.role || null,
     groupName:entry?.group?.name || 'Exército Brasileiro'
   };
 }
-function actorCanPromote(info) {
+function actorHasConfiguredPromoterRole(info) {
   return !!info?.member && (info.roleIds || []).some(id => configuredPromoterRoleIds.has(String(id)));
+}
+function actorCanPromote(info) {
+  if (!info?.member) return false;
+  if (actorHasConfiguredPromoterRole(info)) return true;
+  // Regra do EB: Aspirante a Oficial para cima pode entregar patente (até Marechal), conferido pelo rank no grupo.
+  const minRank = roleRankOf(MIN_PROMOTER_ROLE_ID) ?? 9;
+  return Number(info.groupRank || 0) >= minRank;
 }
 function safeGroupSummary(info) {
   return {
@@ -432,6 +474,7 @@ async function updateUserGroupDetails(user) {
   user._roleIds = info.roleIds || [];
   user.groupRole = safeGroupSummary(info);
   user.canPromote = actorCanPromote(info);
+  user.hasConfiguredPromoterRole = actorHasConfiguredPromoterRole(info);
   user.promotionApiConfigured = !!OPEN_CLOUD_API_KEY;
   user.nextRoleName = info.nextRoleName || null;
   return info;
@@ -459,7 +502,7 @@ async function requirePromotionPermission(req, res) {
   try { await updateUserGroupDetails(current.session.user); }
   catch (error) { current.session.user.canPromote = false; }
   if (!current.session.user.canPromote) {
-    jsonError(res, 403, 'Seu cargo atual não está autorizado a usar Entregar Patente. A permissão é conferida no servidor.');
+    jsonError(res, 403, 'Somente Aspirante a Oficial ou acima no grupo EB pode usar Entregar Patente. Seu cargo foi conferido no grupo agora.');
     return null;
   }
   return current;
@@ -645,7 +688,7 @@ async function isCdeUser(userId) {
   return info.member === true && (info.roleIds || []).some(id => String(id) === CDE_ACCESS_ROLE_ID);
 }
 async function userCanManageStaff(user) {
-  if (user?.canPromote) return true;
+  if (user?.hasConfiguredPromoterRole) return true;
   if (await isCdeUser(user.id)) return true;
   for (const division of (divisionConfig.divisions || [])) {
     try { const info = await getDivisionAccess(user.id,division); if (info.canPromote) return true; } catch (_) {}
@@ -875,7 +918,7 @@ async function refreshAccessInfo(user) {
     try { const info = await getDivisionAccess(user.id,division); if (info.canPromote) codes.push(division.code); } catch (_) {}
   }
   user.divisionPromoterCodes = codes;
-  user.canManageStaff = !!user.canPromote || !!user.cdeAccess || codes.length > 0;
+  user.canManageStaff = !!user.hasConfiguredPromoterRole || !!user.cdeAccess || codes.length > 0;
   return user;
 }
 
@@ -1326,5 +1369,6 @@ async function route(req, res) {
   return jsonError(res,404,'Página não encontrada.');
 }
 const server = http.createServer((req,res)=>{route(req,res).catch(error=>{console.error('Erro interno:',error && error.message);if(!res.headersSent)jsonError(res,500,'Erro interno do servidor. Tente novamente.');else res.destroy();});});
+refreshLiveGroupRoles(); setInterval(refreshLiveGroupRoles, 10*60*1000);
 server.listen(PORT,HOST,()=>console.log(`EB Manager rodando em http://localhost:${PORT} | Grupo EB ${GROUP_ID} | Open Cloud ${OPEN_CLOUD_API_KEY?'configurada':'não configurada'} | API usuário ${ROBLOX_USERS_API_KEY?'configurada':'não configurada'} | API CDP ${ROBLOX_CDP_API_KEY?'configurada':'não configurada'} | Sessão persistente`));
 setInterval(()=>{const now=Date.now();let changed=false;for(const [id,s] of sessions){if(s.expiresAt<now){sessions.delete(id);changed=true;}}for(const [id,r] of rateLimits){if(now-r.start>30*60*1000)rateLimits.delete(id);}if(changed)savePersistedSessions();},10*60*1000).unref();
