@@ -18,7 +18,6 @@ const USERS_API_BASE = (process.env.ROBLOX_API_BASE || 'https://users.roblox.com
 const GROUPS_API_BASE = (process.env.ROBLOX_GROUPS_API_BASE || 'https://groups.roblox.com').replace(/\/$/, '');
 const OPEN_CLOUD_BASE = (process.env.ROBLOX_OPEN_CLOUD_BASE || 'https://apis.roblox.com/cloud/v2').replace(/\/$/, '');
 const OPEN_CLOUD_API_KEY = process.env.ROBLOX_OPEN_CLOUD_API_KEY || '';
-const ROBLOX_CDP_API_KEY = process.env.ROBLOX_CDP_API_KEY || '';
 const ROBLOX_USERS_API_KEY = process.env.ROBLOX_USERS_API_KEY || ''; // chave API de usuário: lê a bio pela Open Cloud
 // Login persistente por até 10 anos, renovado em cada acesso e revogável pelo botão Sair.
 const SESSION_TTL = 10 * 365 * 24 * 60 * 60 * 1000;
@@ -29,7 +28,6 @@ const MAX_TARGETS = 1;
 const STORE_PATH = path.join(DATA_DIR, 'promocoes.json');
 const CARGO_PATH = path.join(ROOT, 'cargos_eb.json');
 const DIVISIONS_CONFIG_PATH = path.join(ROOT, 'divisoes.json');
-const CDP_STORE_PATH = path.join(DATA_DIR, 'cdp.json');
 const DIVISION_HISTORY_PATH = path.join(DATA_DIR, 'historico-divisoes.json');
 const TRAINING_STORE_PATH = path.join(DATA_DIR, 'treinamentos.json');
 const CDE_ACCESS_ROLE_ID = '908892004';
@@ -66,7 +64,7 @@ const SESSION_STORE_PATH = path.join(DATA_DIR, 'sessoes.json');
 const COOLDOWN_PATH = path.join(DATA_DIR, 'promocao-cooldown.json');
 // Ao usar um disco persistente novo no Render, copia os dados iniciais do repositório apenas uma vez.
 if (DATA_DIR !== ROOT) {
-  for (const name of ['promocoes.json','cdp.json','sessoes.json','promocao-cooldown.json','historico-divisoes.json','treinamentos.json']) {
+  for (const name of ['promocoes.json','sessoes.json','promocao-cooldown.json','historico-divisoes.json','treinamentos.json']) {
     const target = path.join(DATA_DIR,name), source = path.join(ROOT,name);
     if (!fs.existsSync(target) && fs.existsSync(source)) { try { fs.copyFileSync(source,target); } catch (_) {} }
   }
@@ -122,15 +120,6 @@ const configuredPromoterRoleIds = new Set(
   String(process.env.EB_PROMOTER_ROLE_IDS || '').split(',').map(s => s.trim()).filter(s => /^\d+$/.test(s)).map(String)
 );
 
-// Requisitos de horas enviados pelo usuário. As horas creditadas são administradas no painel CDP;
-// o tempo de jogo não é contado automaticamente como treinamento.
-const CDP_REQUIRED_HOURS_BY_ROLE_ID = new Map(Object.entries({
-  '843650047':3, '843894043':6, '843100045':9, '843328046':12, '845214008':15,
-  '843170054':18, '843210093':21, '844150047':24, '844004101':27, '843780075':30,
-  '845208001':33, '843126091':36, '845782001':39, '842292095':42, '843750090':45,
-  '845856000':48, '842814077':51, '842498073':54, '845218008':57, '845208002':60,
-  '843610097':63, '845270007':66, '845586003':69, '843044094':72, '842446075':72
-}).map(([id,hours]) => [id, Number(hours)]));
 // Cargos consultados ao vivo no grupo EB (groups.roblox.com). O cargos_eb.json só é usado se a consulta falhar.
 const MIN_PROMOTER_ROLE_ID = '844150047';   // [ASP] Aspirante a Oficial: dele para cima pode entregar patente
 const GEN_EX_ROLE_ID = '842814077';         // [GEN-EX] General do Exército
@@ -167,45 +156,6 @@ function roleRankOf(roleId) {
 }
 let lastPromotionAt = Number(loadJsonFile(COOLDOWN_PATH, {lastPromotionAt:0}).lastPromotionAt || 0);
 let promotionInProgress = false;
-function loadCdpStore() {
-  const value = loadJsonFile(CDP_STORE_PATH, {users:{}});
-  if (!value || typeof value !== 'object' || !value.users || typeof value.users !== 'object') return {users:{}};
-  return value;
-}
-function saveCdpStore(store) { persistJson(CDP_STORE_PATH, store); }
-function getCdpRecord(userId) {
-  const store = loadCdpStore();
-  return store.users[String(userId)] || {userId:Number(userId),creditedMinutes:0,inCdp:false,updatedAt:null,history:[]};
-}
-function getRequiredCdpHours(roleInfo) {
-  // Preserve requisitos específicos de cargos alias (Vice Presidente/Presidente),
-  // e só depois use a patente canônica para cargos-base/aliases sem uma linha própria.
-  if (roleInfo?.roleId != null && CDP_REQUIRED_HOURS_BY_ROLE_ID.has(String(roleInfo.roleId))) return CDP_REQUIRED_HOURS_BY_ROLE_ID.get(String(roleInfo.roleId));
-  const mapped = roleInfo?.roleId ? getMappedRole(roleInfo.roleId) : null;
-  const canonicalId = mapped?.id ?? roleInfo?.roleId;
-  if (canonicalId != null && CDP_REQUIRED_HOURS_BY_ROLE_ID.has(String(canonicalId))) return CDP_REQUIRED_HOURS_BY_ROLE_ID.get(String(canonicalId));
-  const name = normalizeName(roleInfo?.roleName || '');
-  if (name === 'sub comandante' || name === 'comandante') return 72;
-  return null;
-}
-function formatHours(value) { return Number(value || 0).toLocaleString('pt-BR',{maximumFractionDigits:2}); }
-function buildCdpProgress(userId, roleInfo, username='') {
-  const record = getCdpRecord(userId);
-  const completed = Math.max(0, Number(record.creditedMinutes || 0) / 60);
-  const required = getRequiredCdpHours(roleInfo);
-  const remaining = required == null ? null : Math.max(0, required - completed);
-  const state = record.inCdp ? 'EM CDP' : required == null ? 'REQUISITO NÃO DEFINIDO' : remaining <= 0 ? 'HORAS CUMPRIDAS' : 'EM PROGRESSO';
-  const displayText = required == null
-    ? `CDP: ${formatHours(completed)}h • ${state}`
-    : `CDP: ${formatHours(completed)}h / ${formatHours(required)}h` + (record.inCdp ? ' • EM CDP' : '');
-  return {userId:Number(userId),username,roleName:roleInfo?.roleName || 'Patente não identificada',creditedMinutes:Number(record.creditedMinutes||0),hoursCompleted:Number(completed.toFixed(2)),hoursRequired:required,hoursRemaining:remaining==null?null:Number(remaining.toFixed(2)),inCdp:!!record.inCdp,eligibleForPromotion:!record.inCdp && (remaining == null || remaining <= 0),status:state,displayText,updatedAt:record.updatedAt || null,history:(record.history||[]).slice(-10).reverse()};
-}
-function validCdpApiKey(req) {
-  const provided = String(req.headers['x-cdp-api-key'] || '');
-  if (!ROBLOX_CDP_API_KEY || !provided) return false;
-  const a = Buffer.from(provided), b = Buffer.from(ROBLOX_CDP_API_KEY);
-  return a.length === b.length && crypto.timingSafeEqual(a,b);
-}
 
 function normalizeName(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 function send(res, status, data, headers={}) {
@@ -508,15 +458,6 @@ async function requirePromotionPermission(req, res) {
   return current;
 }
 
-async function requireStaffPermission(req,res) {
-  const current = requireAuthenticated(req,res); if (!current) return null;
-  try {
-    await updateUserGroupDetails(current.session.user);
-    const allowed = await userCanManageStaff(current.session.user);
-    if (!allowed) { jsonError(res,403,'Você não tem permissão para gerenciar CDP/treinamentos.'); return null; }
-    return current;
-  } catch (error) { jsonError(res,503,'Não foi possível validar suas permissões: '+error.message); return null; }
-}
 function sendFile(res, name) {
   const file = path.join(ROOT, name);
   fs.readFile(file, (err, buf) => {
@@ -594,13 +535,6 @@ async function performPromotion(actor, targetState) {
   try {
     const {profile,info,current,next} = targetState;
     if (Number(profile.id) === Number(actor.id)) throw new Error('Você não pode promover a própria conta.');
-    const cdpRecord = getCdpRecord(profile.id);
-    if (cdpRecord.inCdp) throw new Error('Este militar está Em CDP e não pode ser promovido enquanto esse status estiver ativo.');
-    const requiredHours = getRequiredCdpHours({roleId:info.roleId,roleName:info.roleName});
-    const creditedHours = Math.max(0, Number(cdpRecord.creditedMinutes || 0) / 60);
-    if (requiredHours != null && creditedHours < requiredHours) {
-      throw new Error(`Este militar precisa completar ${formatHours(requiredHours)} hora(s) de CDP na patente atual; possui ${formatHours(creditedHours)} hora(s).`);
-    }
     const cooldownRemaining = 3*60*1000 - (Date.now() - lastPromotionAt);
     if (lastPromotionAt && cooldownRemaining > 0) {
       const mins = Math.ceil(cooldownRemaining/60000);
@@ -876,8 +810,6 @@ async function promoteInDivision(actor, targetUsername, division) {
     if (!OPEN_CLOUD_API_KEY) throw new Error('Falta configurar ROBLOX_OPEN_CLOUD_API_KEY no Render para alterar cargos de verdade.');
     const profile = await findRobloxUser(targetUsername);
     if (profile.id === Number(actor.id)) throw new Error('Você não pode promover a própria conta.');
-    const cdp = getCdpRecord(profile.id);
-    if (cdp.inCdp) throw new Error(`${profile.username} está Em CDP e não pode receber promoção.`);
     const cooldownRemaining = 3*60*1000 - (Date.now()-lastPromotionAt);
     if (lastPromotionAt && cooldownRemaining > 0) throw new Error(`O intervalo global está ativo. Aguarde ${Math.ceil(cooldownRemaining/60000)} minuto(s).`);
     const membershipInfo = await getUserRolesInGroup(profile.id,division.groupId);
@@ -980,58 +912,6 @@ async function route(req, res) {
     savePersistedSessions();
     res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Set-Cookie':cookieHeader(req,'',true),'Cache-Control':'no-store'}); return res.end(JSON.stringify({ok:true}));
   }
-  // API somente servidor-servidor para o script do Roblox. A chave fica no Script do servidor do jogo e no Render.
-  if (req.method === 'GET' && pathname === '/api/roblox/cdp') {
-    if (!ROBLOX_CDP_API_KEY) return jsonError(res,503,'Falta configurar ROBLOX_CDP_API_KEY no Render.');
-    if (!validCdpApiKey(req)) return jsonError(res,401,'Chave da API CDP inválida.');
-    if (rateLimited(req,'roblox-cdp-read',1000,60*1000)) return jsonError(res,429,'Muitas consultas CDP em pouco tempo.');
-    const userId = Number(url.searchParams.get('userId'));
-    if (!Number.isSafeInteger(userId) || userId <= 0) return jsonError(res,400,'Informe um userId Roblox válido.');
-    try {
-      const profile = await findRobloxUserById(userId);
-      const info = await getUserGroupRoleInfo(profile.id);
-      if (info.member !== true) return jsonError(res,404,'O usuário não foi encontrado como membro do grupo EB.');
-      return send(res,200,{ok:true,cdp:buildCdpProgress(profile.id,{roleId:info.roleId,roleName:info.roleName},profile.username)});
-    } catch (error) { return jsonError(res,503,error.message || 'Não foi possível consultar o CDP.'); }
-  }
-  if (req.method === 'GET' && pathname === '/api/cdp/me') {
-    const current = requireAuthenticated(req,res); if (!current) return;
-    try {
-      const info = await getUserGroupRoleInfo(current.session.user.id);
-      if (info.member !== true) return send(res,200,{ok:true,cdp:buildCdpProgress(current.session.user.id,info,current.session.user.username)});
-      return send(res,200,{ok:true,cdp:buildCdpProgress(current.session.user.id,info,current.session.user.username)});
-    } catch (error) { return jsonError(res,503,error.message || 'Não foi possível consultar seu CDP.'); }
-  }
-  if (req.method === 'POST' && pathname === '/api/cdp/update') {
-    const current = await requireStaffPermission(req,res); if (!current) return;
-    let body; try { body = await readJson(req,MAX_JSON_BYTES); } catch (error) { return jsonError(res,400,error.message); }
-    const username = typeof body.username === 'string' ? body.username.trim() : '';
-    if (!validUsername(username)) return jsonError(res,400,'Digite um nome de usuário Roblox válido.');
-    const rawHours = body.hoursToAdd === '' || body.hoursToAdd == null ? 0 : Number(body.hoursToAdd);
-    if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > 10000) return jsonError(res,400,'Informe uma quantidade válida de horas (entre 0 e 10000).');
-    const cdpStatus = ['unchanged','active','inactive'].includes(body.cdpStatus) ? body.cdpStatus : 'unchanged';
-    const note = typeof body.observations === 'string' ? body.observations.trim() : '';
-    if (rawHours === 0 && cdpStatus === 'unchanged' && !note) return jsonError(res,400,'Adicione horas, altere o status Em CDP ou escreva uma observação.');
-    try {
-      const profile = await findRobloxUser(username);
-      const info = await getUserGroupRoleInfo(profile.id);
-      if (info.member !== true) return jsonError(res,400,`${profile.username} não pertence ao grupo EB.`);
-      const store = loadCdpStore();
-      const key = String(profile.id);
-      const record = store.users[key] || {userId:profile.id,username:profile.username,creditedMinutes:0,inCdp:false,updatedAt:null,history:[]};
-      record.username = profile.username;
-      record.creditedMinutes = Math.max(0,Number(record.creditedMinutes||0) + Math.round(rawHours*60));
-      if (cdpStatus === 'active') record.inCdp = true;
-      if (cdpStatus === 'inactive') record.inCdp = false;
-      record.updatedAt = new Date().toISOString();
-      record.history = Array.isArray(record.history) ? record.history : [];
-      record.history.push({at:record.updatedAt,actorId:current.session.user.id,actor:current.session.user.username,hoursAdded:rawHours,cdpStatus,note});
-      record.history = record.history.slice(-100);
-      store.users[key] = record;
-      saveCdpStore(store);
-      return send(res,200,{ok:true,message:'Registro CDP atualizado.',cdp:buildCdpProgress(profile.id,info,profile.username)});
-    } catch (error) { return jsonError(res,503,error.message || 'Não foi possível atualizar o CDP.'); }
-  }
   if (req.method === 'POST' && pathname === '/api/promotions/lookup') {
     if (rateLimited(req,'promotion-lookup',40,10*60*1000)) return jsonError(res,429,'Muitas consultas seguidas. Aguarde um pouco.');
     const current = await requirePromotionPermission(req, res); if (!current) return;
@@ -1043,10 +923,7 @@ async function route(req, res) {
       const state = await getTargetPromotionState(found.id);
       if (state.profile.id === current.session.user.id) return jsonError(res,400,'Você não pode adicionar a própria conta como militar a ser promovido.');
       const next = state.next;
-      const cdp = getCdpRecord(state.profile.id);
-      const requiredHours = getRequiredCdpHours({roleId:state.info.roleId,roleName:state.info.roleName});
-      const hoursCompleted = Math.max(0, Number(cdp.creditedMinutes || 0) / 60);
-      return send(res,200,{ok:true,target:{id:state.profile.id,username:state.profile.username,displayName:state.profile.displayName,currentRole:state.info.roleName,blocked:state.info.blocked,inCdp:!!cdp.inCdp,hoursCompleted:Number(hoursCompleted.toFixed(2)),hoursRequired:requiredHours,hoursMet:requiredHours==null || hoursCompleted>=requiredHours,nextRole:next?.name || null,nextRoleBlocked:!!next?.blocked}});
+      return send(res,200,{ok:true,target:{id:state.profile.id,username:state.profile.username,displayName:state.profile.displayName,currentRole:state.info.roleName,blocked:state.info.blocked,nextRole:next?.name || null,nextRoleBlocked:!!next?.blocked}});
     } catch (e) { return jsonError(res,/API Open Cloud|Falta configurar/i.test(e.message) ? 503 : 400,e.message); }
   }
   if (req.method === 'POST' && pathname === '/api/promotions/submit') {
@@ -1161,8 +1038,6 @@ async function route(req, res) {
       if (Number(target.id) === Number(actor.id)) return jsonError(res,400,'Você não pode alterar a própria patente por este painel.');
       const targetInfo = await getUserGroupRoleInfo(target.id);
       if (targetInfo.member !== true) return jsonError(res,400,`${target.username} não pertence ao grupo Exército Brasileiro (${GROUP_ID}).`);
-      const cdp = getCdpRecord(target.id);
-      if (cdp.inCdp) return jsonError(res,403,`${target.username} está Em CDP e não pode receber alteração de patente enquanto esse status estiver ativo.`);
       const role = roleById.get(roleId);
       if (!role) return jsonError(res,503,'A patente selecionada não está no arquivo cargos_eb.json.');
       const cloudMembership = await getCloudMembershipForGroup(target.id,GROUP_ID);
@@ -1244,8 +1119,6 @@ async function route(req, res) {
       const maxRoleIndex=allowedOrder.indexOf(Number(division.cdeMaxRoleId));
       const existingRoles=membershipInfo.roleIds.map(id=>({id:String(id),rank:Number(division.roles.find(r=>String(r.roleId)===String(id))?.rank ?? 0),index:allowedOrder.indexOf(Number(id))}));
       if (existingRoles.some(r=>r.rank>=254 || r.index>maxRoleIndex)) return jsonError(res,403,'Este militar já possui um cargo acima do limite que o CDE pode atribuir.');
-      const targetCdp=getCdpRecord(profile.id);
-      if (targetCdp.inCdp) return jsonError(res,403,'Este militar está Em CDP e não pode receber promoção.');
       const cloudMembership=await getCloudMembershipForGroup(profile.id,division.groupId);
       const membershipId=membershipIdFrom(cloudMembership);
       if (!membershipId) throw new Error('A associação não foi localizada na Open Cloud. Confirme as permissões para o grupo.');
@@ -1346,21 +1219,6 @@ async function route(req, res) {
       return send(res,200,{ok:true,message:`Treinamento registrado para ${profile.username}.`,event,ranking:trainingRanking()});
     } catch(error) { return jsonError(res,503,error.message); }
   }
-  if (req.method === 'POST' && pathname === '/api/roblox/trainings') {
-    if (!ROBLOX_CDP_API_KEY) return jsonError(res,503,'Falta configurar ROBLOX_CDP_API_KEY no Render.');
-    if (!validCdpApiKey(req)) return jsonError(res,401,'Chave da API de treinamento inválida.');
-    let body; try { body=await readJson(req,64*1024); } catch(e) { return jsonError(res,400,e.message); }
-    const userId=Number(body.userId), trainingName=typeof body.trainingName==='string'?body.trainingName.trim():'Treinamento Roblox', observations=typeof body.observations==='string'?body.observations.trim():'';
-    if(!Number.isSafeInteger(userId)||userId<=0) return jsonError(res,400,'Informe userId Roblox válido.');
-    try {
-      const profile=await findRobloxUserById(userId); const info=await getUserGroupRoleInfo(userId);
-      if(info.member!==true) return jsonError(res,400,'O usuário precisa pertencer ao grupo EB.');
-      const event={userId:profile.id,username:profile.username,displayName:profile.displayName,trainingName,observations,actor:'Roblox Server',actorId:null,source:'roblox-game',createdAt:new Date().toISOString()};
-      saveTrainingEvent(event);
-      return send(res,200,{ok:true,message:'Treinamento registrado.',rankingPosition:trainingRanking().find(x=>x.userId===userId)?.position||null});
-    } catch(error) { return jsonError(res,503,error.message); }
-  }
-
   if (req.method === 'GET' && PUBLIC_ASSETS.has(pathname.slice(1)) && !pathname.slice(1).includes('/')) {
     const name = pathname.slice(1); const file = path.join(ROOT,name);
     fs.readFile(file,(err,buf)=>{ if(err)return jsonError(res,404,'Arquivo não encontrado.'); res.writeHead(200,{'Content-Type':CONTENT_TYPES[path.extname(name).toLowerCase()] || 'application/octet-stream','Content-Length':buf.length,'X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=86400'}); res.end(buf); }); return;
@@ -1370,5 +1228,5 @@ async function route(req, res) {
 }
 const server = http.createServer((req,res)=>{route(req,res).catch(error=>{console.error('Erro interno:',error && error.message);if(!res.headersSent)jsonError(res,500,'Erro interno do servidor. Tente novamente.');else res.destroy();});});
 refreshLiveGroupRoles(); setInterval(refreshLiveGroupRoles, 10*60*1000);
-server.listen(PORT,HOST,()=>console.log(`EB Manager rodando em http://localhost:${PORT} | Grupo EB ${GROUP_ID} | Open Cloud ${OPEN_CLOUD_API_KEY?'configurada':'não configurada'} | API usuário ${ROBLOX_USERS_API_KEY?'configurada':'não configurada'} | API CDP ${ROBLOX_CDP_API_KEY?'configurada':'não configurada'} | Sessão persistente`));
+server.listen(PORT,HOST,()=>console.log(`EB Manager rodando em http://localhost:${PORT} | Grupo EB ${GROUP_ID} | Open Cloud ${OPEN_CLOUD_API_KEY?'configurada':'não configurada'} | API usuário ${ROBLOX_USERS_API_KEY?'configurada':'não configurada'} | Sessão persistente`));
 setInterval(()=>{const now=Date.now();let changed=false;for(const [id,s] of sessions){if(s.expiresAt<now){sessions.delete(id);changed=true;}}for(const [id,r] of rateLimits){if(now-r.start>30*60*1000)rateLimits.delete(id);}if(changed)savePersistedSessions();},10*60*1000).unref();

@@ -55,7 +55,6 @@
   <nav class="nav-scroll" id="navScroll" aria-label="Menu principal">
     <div class="section-label">Atalhos</div>
     <div class="shortcut-grid">
-      <a class="shortcut" href="#cdp" data-page="Capacitação (CDP)"><span class="ico">⌛</span><span>CDP</span></a>
       <a class="shortcut" href="#entregar" data-page="Entregar Patente"><span class="ico">☑</span><span>Entregar</span></a>
       <a class="shortcut" href="#registro" data-page="Registro"><span class="ico">▤</span><span>Registro</span></a>
       <a class="shortcut" href="#acoes" data-page="Registro de Ações"><span class="ico">▤</span><span>Registro de Ações</span></a>
@@ -68,7 +67,6 @@
       <div class="group-items">
         <a class="nav-tile" href="#ebcoin" data-page="Loja EBCOIN"><span class="ico">◉</span><span>Loja EBCOIN</span></a>
         <a class="nav-tile" href="#compras" data-page="Minhas Compras"><span class="ico">▤</span><span>Minhas Compras</span></a>
-        <a class="nav-tile" href="#capacitacao" data-page="Capacitação (CDP)"><span class="ico">⌛</span><span>Capacitação (CDP)</span></a>
         <a class="nav-tile" href="#historico" data-page="Histórico de Patentes"><span class="ico">▧</span><span>Histórico de Patentes</span></a>
       </div>
     </section>
@@ -141,7 +139,6 @@
  const moduleDescriptions={
   'Meu perfil':'Veja as informações básicas da sua identidade verificada no Roblox.',
   'Subir de patente':'Consulte as opções de promoção e as condições da sua próxima patente.',
-  'Capacitação (CDP)':'Consulte seu progresso de CDP e, se autorizado, registre horas e o status dos militares.',
   'Entregar Patente':'Consulte a patente do militar, anexe a foto do treinamento e registre as observações para entregar a próxima patente.',
   'Registro':'Consulte registros e atividades vinculados ao seu efetivo.',
   'Registro de Ações':'Consulte o histórico de ações administrativas registradas no portal.',
@@ -220,7 +217,7 @@
    const grid=$('#moduleGrid');if(!grid)return;
    const authorized=!!currentUser?.canPromote;
    grid.innerHTML=`
-    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 3 minutos.</div>
+    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, e aplica o intervalo global de 3 minutos.</div>
     ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Somente militares com patente de Aspirante a Oficial ou acima no grupo EB podem entregar patente. O site confere seu cargo direto no grupo do Roblox.</div>'}
     <div class="promotion-layout" style="grid-column:1/-1">
      <section class="promotion-card">
@@ -244,7 +241,7 @@
        const d=await apiPost('/api/promotions/lookup',{username});
        if(promotionTargets.some(t=>t.id===d.target.id)){setPromotionMessage('Este militar já está na lista.','error');return;}
        promotionTargets.push(d.target);refreshTargetList();input.value='';
-       const blockers=[];if(d.target.blocked)blockers.push('cargo protegido');if(d.target.inCdp)blockers.push('está Em CDP');if(!d.target.hoursMet)blockers.push(`tem ${d.target.hoursCompleted}h; exige ${d.target.hoursRequired}h de CDP`);
+       const blockers=[];if(d.target.blocked)blockers.push('cargo protegido');
        const detail=`${d.target.username}: patente atual ${d.target.currentRole}. Próxima: ${d.target.nextRole||'não definida'}.`+(blockers.length?' Bloqueio: '+blockers.join('; ')+'.':'');
        setPromotionMessage(detail,blockers.length?'error':'ok');
      }catch(e){setPromotionMessage(e.message,'error');}
@@ -276,23 +273,6 @@
    grid.innerHTML='<section class="promotion-card" style="grid-column:1/-1"><h3>Histórico das promoções</h3><div id="promotionHistory" class="promotion-history"></div></section>';
    loadPromotionHistory();
  }
- async function renderCdpModule(){
-  const grid=$('#moduleGrid');if(!grid)return;
-  grid.innerHTML='<div class="module-card"><strong>Carregando seu CDP...</strong><span>Consultando o servidor.</span></div>';
-  let selfCdp=null;
-  try{const r=await fetch('/api/cdp/me',{credentials:'same-origin'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Não foi possível consultar o CDP.');selfCdp=d.cdp;}catch(err){grid.innerHTML='';const card=document.createElement('div');card.className='module-card';const b=document.createElement('strong');b.textContent='CDP indisponível';const span=document.createElement('span');span.textContent=err.message;card.append(b,span);grid.append(card);return;}
-  grid.innerHTML=`<section class="promotion-card" style="grid-column:1/-1"><h3>Meu CDP</h3><div class="module-grid" id="myCdpStats"></div><p style="margin-top:12px;color:#ddd">As horas abaixo são creditadas pelo registro de treinamento, não pelo tempo total conectado ao jogo.</p></section><section class="promotion-card" style="grid-column:1/-1"><h3>Registrar horas de CDP</h3><p style="margin-bottom:14px;color:#ddd">Área restrita a cargos autorizados. Registre as horas concluídas e o status Em CDP.</p><div class="promotion-field"><label for="cdpUsername">Nome de usuário Roblox do militar</label><input id="cdpUsername" type="text" autocomplete="off" placeholder="Nome de usuário do militar"></div><div class="promotion-field"><label for="cdpHours">Horas a adicionar</label><input id="cdpHours" type="number" min="0" step="0.25" value="0" placeholder="Ex.: 1.5"></div><div class="promotion-field"><label for="cdpStatus">Status Em CDP</label><select id="cdpStatus"><option value="unchanged">Não alterar o status</option><option value="active">Colocar Em CDP (bloqueia promoções)</option><option value="inactive">Retirar de CDP</option></select></div><div class="promotion-field"><label for="cdpObservations">Observações</label><textarea id="cdpObservations" placeholder="Observações do registro"></textarea></div><button class="promotion-button promotion-submit" id="updateCdp" type="button">SALVAR REGISTRO CDP</button><div class="promotion-message" id="cdpMessage" role="status" aria-live="polite"></div></section>`;
-  const stats=$('#myCdpStats');
-  const statItems=[['Patente',selfCdp.roleName],['Horas creditadas',`${selfCdp.hoursCompleted} h`],['Horas requeridas',selfCdp.hoursRequired==null?'Não configurado':`${selfCdp.hoursRequired} h`],['Horas restantes',selfCdp.hoursRemaining==null?'—':`${selfCdp.hoursRemaining} h`],['Status',selfCdp.status]];
-  stats.replaceChildren(...statItems.map(([title,value])=>{const card=document.createElement('div');card.className='module-card';const strong=document.createElement('strong');strong.textContent=title;const span=document.createElement('span');span.textContent=value;card.append(strong,span);return card}));
-  const message=$('#cdpMessage');const show=(text,type)=>{message.textContent=text;message.className='promotion-message visible '+type};
-  $('#updateCdp').addEventListener('click',async()=>{
-   const button=$('#updateCdp');button.disabled=true;button.textContent='SALVANDO...';
-   try{const d=await apiPost('/api/cdp/update',{username:$('#cdpUsername').value.trim(),hoursToAdd:$('#cdpHours').value,cdpStatus:$('#cdpStatus').value,observations:$('#cdpObservations').value});show(`${d.message} ${d.cdp.username}: ${d.cdp.hoursCompleted}h / ${d.cdp.hoursRequired==null?'requisito não configurado':d.cdp.hoursRequired+'h'}. Status: ${d.cdp.status}.`,'ok');$('#cdpUsername').value='';$('#cdpHours').value='0';$('#cdpStatus').value='unchanged';$('#cdpObservations').value='';}
-   catch(e){show(e.message,'error');}finally{button.disabled=false;button.textContent='SALVAR REGISTRO CDP';}
-  });
- }
-
  function htmlEscape(value){return String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
  function cardMessage(text,type='info'){return `<div class="module-card"><strong>${htmlEscape(type==='error'?'Atenção':'Informação')}</strong><span>${htmlEscape(text)}</span></div>`;}
  function renderHistoryPage(endpoint,title){
@@ -389,7 +369,7 @@
     <div class="promotion-field"><label for="cgexTargetRole">Patente que será atribuída</label><select id="cgexTargetRole"><option value="">Carregando patentes...</option></select></div>
     <button class="promotion-button promotion-submit" id="cgexAssignRole" type="button">ATRIBUIR PATENTE</button>
     <div class="promotion-message" id="cgexAssignMessage" role="status" aria-live="polite"></div>
-    <div class="promotion-config-warning">Regras: acesso apenas para CGEx, Sub Criador ou Criador no grupo EB; militar em CDP não pode receber alteração; intervalo global de 3 minutos entre alterações. A chave Open Cloud precisa permitir atribuir e remover cargos no grupo.</div>`;
+    <div class="promotion-config-warning">Regras: acesso apenas para CGEx, Sub Criador ou Criador no grupo EB; intervalo global de 3 minutos entre alterações. A chave Open Cloud precisa permitir atribuir e remover cargos no grupo.</div>`;
    grid.append(form);
    const select=$('#cgexTargetRole');select.replaceChildren();
    (data.roles||[]).forEach(role=>{const opt=document.createElement('option');opt.value=String(role.roleId);opt.textContent=role.name;select.append(opt)});
@@ -417,13 +397,11 @@
    'Meu perfil':[['Conta Roblox',currentUser.displayName||currentUser.username],['Nome de usuário','@'+currentUser.username],['ID do Roblox',String(currentUser.id)],['Status','Verificado']],
    'Subir de patente':[['Próxima patente','Consulte o Alto Comando'],['Requisitos','Sujeitos às regras internas'],['Status','Informativo']],
    'Hierarquia':[['Oficiais','Patentes e funções'],['Praças','Patentes e funções'],['Divisões','Estrutura do efetivo']],
-   'Capacitação (CDP)':[['Cursos','Conteúdos de capacitação'],['Treinos','Atividades registradas'],['Progresso','Consulte seu histórico']],
    'Bugs e Ideias':[['Reportar problema','Prepare uma descrição clara'],['Enviar sugestão','Explique sua ideia'],['Suporte','Procure os canais oficiais']],
   };
   let cards=items[page]||[['Área do portal','Módulo '+page],['Permissões','Podem variar conforme a função'],['Integração','Conexão administrativa necessária']];
   if(page==='Entregar Patente'){renderPromotionModule();}
   else if(page==='Registro de Ações'){renderPromotionModuleHistoryOnly();}
-  else if(page==='Capacitação (CDP)'){renderCdpModule();}
   else if(page==='Hierarquia'){renderHierarchyModule();}
   else if(page==='Promoção por Divisões'){renderDivisionPromotionModule();}
   else if(page==='Painel CDE'){renderCdeModule();}

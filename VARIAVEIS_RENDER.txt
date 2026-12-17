@@ -2,7 +2,6 @@ RENDER — Environment Variables
 
 EB_GROUP_ID=13616747
 ROBLOX_OPEN_CLOUD_API_KEY=COLOQUE_A_CHAVE_PRIVADA_OPEN_CLOUD_NO_RENDER
-ROBLOX_CDP_API_KEY=CRIE_UMA_CHAVE_SECRETA_LONGA_E_COLOQUE_AQUI_NO_RENDER
 ROBLOX_USERS_API_KEY=COLOQUE_A_CHAVE_API_DE_USUARIO_NO_RENDER
 EB_PROMOTER_ROLE_IDS=IDs_DOS_CARGOS_AUTORIZADOS_SEPARADOS_POR_VIRGULA
 
@@ -11,6 +10,5 @@ EB_DATA_DIR=/var/data
 
 Nunca coloque os valores reais das chaves no GitHub, em HTML ou em LocalScripts.
 ROBLOX_OPEN_CLOUD_API_KEY precisa ter as permissões apropriadas para ler e alterar cargos nos grupos que você autoriza.
-ROBLOX_CDP_API_KEY deve ser uma senha longa e aleatória. Use o mesmo valor no Script de servidor CDP_Roblox_Server.lua.
 EB_PROMOTER_ROLE_IDS não foi preenchida com IDs inventados: o dono precisa escolher quais cargos do grupo EB podem executar promoções principais.
 ROBLOX_USERS_API_KEY é a chave API de usuário usada para ler a bio na verificação de login. Crie uma chave Open Cloud com a API "users" liberada. Sem ela, o site usa a API pública do Roblox.
