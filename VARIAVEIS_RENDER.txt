@@ -3,6 +3,8 @@ RENDER — Environment Variables
 EB_GROUP_ID=13616747
 ROBLOX_OPEN_CLOUD_API_KEY=COLOQUE_A_CHAVE_PRIVADA_OPEN_CLOUD_NO_RENDER
 ROBLOX_USERS_API_KEY=COLOQUE_A_CHAVE_API_DE_USUARIO_NO_RENDER
+DISCORD_BOT_URL=https://eb.hyzecloud.app
+DISCORD_REPORT_KEY=CRIE_UMA_SENHA_LONGA_IGUAL_A_PROMOTION_REPORT_KEY_DO_BOT
 EB_PROMOTER_ROLE_IDS=IDs_DOS_CARGOS_AUTORIZADOS_SEPARADOS_POR_VIRGULA
 
 Opcional, apenas depois de montar um disco persistente no caminho /var/data:
@@ -12,3 +14,4 @@ Nunca coloque os valores reais das chaves no GitHub, em HTML ou em LocalScripts.
 ROBLOX_OPEN_CLOUD_API_KEY precisa ter as permissões apropriadas para ler e alterar cargos nos grupos que você autoriza.
 EB_PROMOTER_ROLE_IDS não foi preenchida com IDs inventados: o dono precisa escolher quais cargos do grupo EB podem executar promoções principais.
 ROBLOX_USERS_API_KEY é a chave API de usuário usada para ler a bio na verificação de login. Crie uma chave Open Cloud com a API "users" liberada. Sem ela, o site usa a API pública do Roblox.
+DISCORD_BOT_URL é o endereço público do bot do Discord na Hyze Cloud. DISCORD_REPORT_KEY precisa ser igual à PROMOTION_REPORT_KEY configurada no bot; com elas, cada promoção do Entregar Patente gera o relatório no canal de promoções do Discord.

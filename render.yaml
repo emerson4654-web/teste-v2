@@ -13,3 +13,7 @@ services:
         sync: false
       - key: ROBLOX_USERS_API_KEY
         sync: false
+      - key: DISCORD_BOT_URL
+        sync: false
+      - key: DISCORD_REPORT_KEY
+        sync: false

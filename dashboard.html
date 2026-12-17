@@ -224,7 +224,7 @@
       <h3>Registrar treinamento e entregar patente</h3>
       <div class="promotion-field"><label for="militaryUsername">Nome de usuário do militar</label><div class="promotion-row"><input id="militaryUsername" type="text" placeholder="Ex.: NomeDoMilitar" autocomplete="off"><button class="promotion-button secondary" id="addMilitary" type="button">+ Adicionar militar</button></div></div>
       <div class="promotion-field"><label>Militar adicionado (1 por intervalo de 3 minutos)</label><div class="promotion-list" id="promotionTargets"><div class="empty-history">Nenhum militar adicionado ainda.</div></div></div>
-      <div class="promotion-field"><label for="trainingPhoto">Foto do treinamento (opcional)</label><input id="trainingPhoto" type="file" accept="image/jpeg,image/png,image/webp"><div id="trainingPreview" class="promotion-preview"><img id="trainingPreviewImg" alt="Prévia da foto do treinamento"><small id="trainingPhotoInfo"></small></div></div>
+      <div class="promotion-field"><label for="trainingPhoto">Foto do treinamento (obrigatória)</label><input id="trainingPhoto" type="file" accept="image/jpeg,image/png,image/webp"><div id="trainingPreview" class="promotion-preview"><img id="trainingPreviewImg" alt="Prévia da foto do treinamento"><small id="trainingPhotoInfo"></small></div></div>
       <div class="promotion-field"><label for="promotionObservations">Observações do treinamento</label><textarea id="promotionObservations" placeholder="Descreva o treinamento, o desempenho dos militares e outras observações..."></textarea></div>
       <button class="promotion-button promotion-submit" id="submitPromotion" type="button">REGISTRAR TREINO E PROMOVER</button>
       <div id="promotionMessage" class="promotion-message" role="status" aria-live="polite"></div>
@@ -256,12 +256,13 @@
    $('#submitPromotion').addEventListener('click',async()=>{
      if(!promotionTargets.length){setPromotionMessage('Adicione pelo menos um militar.','error');return;}
      const observations=$('#promotionObservations').value.trim();if(!observations){setPromotionMessage('Escreva as observações do treinamento.','error');$('#promotionObservations').focus();return;}
+     if(!$('#trainingPhoto').files[0]){setPromotionMessage('Anexe a foto do treinamento. Ela é obrigatória e vai no relatório do Discord.','error');$('#trainingPhoto').focus();return;}
      const button=$('#submitPromotion');button.disabled=true;button.textContent='PROCESSANDO PROMOÇÃO...';
      try{
        const photo=await compressImage($('#trainingPhoto').files[0]);
        const result=await apiPost('/api/promotions/submit',{militaryIds:promotionTargets.map(t=>t.id),observations,photoDataUrl:photo});
        const lines=(result.results||[]).map(r=>(r.status==='success'?'✓ ':'✗ ')+r.username+': '+r.message).join('\n');
-       setPromotionMessage(`Resultado: ${result.successCount} de ${result.total} promovido(s).\n${lines}\nRegistro guardado no servidor: ${result.recordSaved?'sim':'não'}.` ,result.successCount?'ok':'error');
+       setPromotionMessage(`Resultado: ${result.successCount} de ${result.total} promovido(s).\n${lines}\nRegistro guardado no servidor: ${result.recordSaved?'sim':'não'}.`+(result.successCount?`\nRelatório no Discord: ${result.discordReportSent?'enviado':'não enviado'+(result.discordReportError?' ('+result.discordReportError+')':'')}.`:'') ,result.successCount?'ok':'error');
        if(result.successCount){promotionTargets.splice(0,promotionTargets.length,...promotionTargets.filter(t=>!(result.results||[]).some(r=>r.status==='success'&&r.userId===t.id)));refreshTargetList();loadPromotionHistory();}
      }catch(e){setPromotionMessage(e.message,'error');}
      finally{button.disabled=false;button.textContent='REGISTRAR TREINO E PROMOVER';}

@@ -18,6 +18,8 @@ const USERS_API_BASE = (process.env.ROBLOX_API_BASE || 'https://users.roblox.com
 const GROUPS_API_BASE = (process.env.ROBLOX_GROUPS_API_BASE || 'https://groups.roblox.com').replace(/\/$/, '');
 const OPEN_CLOUD_BASE = (process.env.ROBLOX_OPEN_CLOUD_BASE || 'https://apis.roblox.com/cloud/v2').replace(/\/$/, '');
 const OPEN_CLOUD_API_KEY = process.env.ROBLOX_OPEN_CLOUD_API_KEY || '';
+const DISCORD_BOT_URL = (process.env.DISCORD_BOT_URL || '').replace(/\/$/, '');   // URL pública do bot do Discord (Hyze Cloud)
+const DISCORD_REPORT_KEY = process.env.DISCORD_REPORT_KEY || '';                     // mesma chave de PROMOTION_REPORT_KEY no bot
 const ROBLOX_USERS_API_KEY = process.env.ROBLOX_USERS_API_KEY || ''; // chave API de usuário: lê a bio pela Open Cloud
 // Login persistente por até 10 anos, renovado em cada acesso e revogável pelo botão Sair.
 const SESSION_TTL = 10 * 365 * 24 * 60 * 60 * 1000;
@@ -509,6 +511,24 @@ function savePromotionBatch(batch) {
   store.batches = store.batches.slice(-60);
   fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
 }
+// Envia o relatório da promoção (grupo EB principal) para o bot do Discord publicar no canal de promoções.
+async function sendPromotionReportToDiscord(batch, photo) {
+  const promoted = batch.results.filter(r => r.status === 'success').map(r => ({username:r.username,displayName:r.displayName,fromRole:r.fromRole,toRole:r.toRole}));
+  if (!promoted.length) return {sent:false,reason:'nenhuma promoção concluída'};
+  if (!DISCORD_BOT_URL || !DISCORD_REPORT_KEY) return {sent:false,reason:'DISCORD_BOT_URL/DISCORD_REPORT_KEY não configuradas no Render'};
+  try {
+    const response = await fetch(`${DISCORD_BOT_URL}/api/promotion-report`, {
+      method:'POST', signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json','x-report-key':DISCORD_REPORT_KEY},
+      body:JSON.stringify({
+        responsible:{username:batch.promoter.username,displayName:batch.promoter.displayName,role:batch.promoter.role},
+        promoted, observations:batch.observations, createdAt:batch.createdAt, photoDataUrl:photo.dataUrl
+      })
+    });
+    if (!response.ok) { const d = await response.json().catch(()=>({})); return {sent:false,reason:d.error || `bot respondeu HTTP ${response.status}`}; }
+    return {sent:true};
+  } catch (error) { return {sent:false,reason:'não foi possível conectar ao bot do Discord'}; }
+}
 function photoDataFromRequest(value) {
   if (!value) return null;
   if (typeof value !== 'string' || value.length > 900 * 1024) throw new Error('A foto ficou muito grande. Selecione uma imagem menor.');
@@ -939,6 +959,7 @@ async function route(req, res) {
     let photo;
     try { photo = photoDataFromRequest(body.photoDataUrl); }
     catch (e) { return jsonError(res,400,e.message); }
+    if (!photo) return jsonError(res,400,'A foto do treinamento é obrigatória. Anexe a comprovação antes de promover.');
     const batch = {id:crypto.randomUUID(),createdAt:new Date().toISOString(),promoter:{id:current.session.user.id,username:current.session.user.username,displayName:current.session.user.displayName,role:current.session.user.groupRole?.name || 'Não identificada'},observations,photoDataUrl:photo?.dataUrl || null,photoMime:photo?.mime || null,photoBytes:photo?.bytes || 0,results:[]};
     for (const userId of ids) {
       try {
@@ -974,7 +995,9 @@ async function route(req, res) {
     try { savePromotionBatch(batch); }
     catch (error) { console.error('Erro ao salvar registro de promoção:',error.message); }
     const successCount = batch.results.filter(r => r.status === 'success').length;
-    return send(res,successCount ? 200 : 400,{ok:successCount > 0,successCount,total:batch.results.length,results:batch.results.map(r=>({userId:r.userId,username:r.username,displayName:r.displayName,fromRole:r.fromRole || null,toRole:r.toRole || null,status:r.status,message:r.message})),recordSaved:true,photoAttached:!!batch.photoDataUrl});
+    const discordReport = successCount ? await sendPromotionReportToDiscord(batch, photo) : {sent:false};
+    if (successCount && !discordReport.sent) console.error('Relatório de promoção não enviado ao Discord:', discordReport.reason);
+    return send(res,successCount ? 200 : 400,{ok:successCount > 0,successCount,discordReportSent:!!discordReport.sent,discordReportError:discordReport.sent ? null : (discordReport.reason || null),total:batch.results.length,results:batch.results.map(r=>({userId:r.userId,username:r.username,displayName:r.displayName,fromRole:r.fromRole || null,toRole:r.toRole || null,status:r.status,message:r.message})),recordSaved:true,photoAttached:!!batch.photoDataUrl});
   }
   if (req.method === 'GET' && pathname === '/api/promotions/history') {
     const current = requireAuthenticated(req, res); if (!current) return;
