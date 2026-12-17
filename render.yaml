@@ -13,3 +13,5 @@ services:
         sync: false
       - key: ROBLOX_CDP_API_KEY
         sync: false
+      - key: ROBLOX_USERS_API_KEY
+        sync: false

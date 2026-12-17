@@ -19,6 +19,7 @@ const GROUPS_API_BASE = (process.env.ROBLOX_GROUPS_API_BASE || 'https://groups.r
 const OPEN_CLOUD_BASE = (process.env.ROBLOX_OPEN_CLOUD_BASE || 'https://apis.roblox.com/cloud/v2').replace(/\/$/, '');
 const OPEN_CLOUD_API_KEY = process.env.ROBLOX_OPEN_CLOUD_API_KEY || '';
 const ROBLOX_CDP_API_KEY = process.env.ROBLOX_CDP_API_KEY || '';
+const ROBLOX_USERS_API_KEY = process.env.ROBLOX_USERS_API_KEY || ''; // chave API de usuário: lê a bio pela Open Cloud
 // Login persistente por até 10 anos, renovado em cada acesso e revogável pelo botão Sair.
 const SESSION_TTL = 10 * 365 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL = 10 * 60 * 1000;
@@ -281,6 +282,13 @@ async function findRobloxUser(username) {
   return {id:Number(user.id),username:user.name,displayName:user.displayName || user.name};
 }
 async function getRobloxProfile(id) {
+  // Com ROBLOX_USERS_API_KEY, a bio (campo "about") é lida pela API Open Cloud de usuários.
+  if (ROBLOX_USERS_API_KEY) {
+    try {
+      const data = await fetchJson(`${OPEN_CLOUD_BASE}/users/${encodeURIComponent(id)}`, {method:'GET',headers:{'x-api-key':ROBLOX_USERS_API_KEY}}, true);
+      if (data && data.id && data.name) return {id:Number(data.id),name:data.name,displayName:data.displayName || data.name,description:data.about || ''};
+    } catch (error) { console.error('Chave API de usuário falhou; usando a API pública do Roblox:', error.message); }
+  }
   return robloxFetch(`${USERS_API_BASE}/v1/users/${encodeURIComponent(id)}`, {method:'GET'});
 }
 async function findRobloxUserById(id) {
@@ -1276,10 +1284,6 @@ async function route(req, res) {
       return jsonError(res,code,'Não consegui concluir a ação no grupo '+access.group.name+': '+detail);
     }
   }
-  if (req.method === 'GET' && pathname === '/api/ranking') {
-    const current = requireAuthenticated(req,res); if (!current) return;
-    return send(res,200,{ok:true,ranking:trainingRanking(),updatedAt:new Date().toISOString(),totalTrainings:loadTrainingStore().events.length});
-  }
   if (req.method === 'POST' && pathname === '/api/trainings/record') {
     const current=requireAuthenticated(req,res); if(!current)return;
     try { await updateUserGroupDetails(current.session.user); await refreshAccessInfo(current.session.user); }
@@ -1322,5 +1326,5 @@ async function route(req, res) {
   return jsonError(res,404,'Página não encontrada.');
 }
 const server = http.createServer((req,res)=>{route(req,res).catch(error=>{console.error('Erro interno:',error && error.message);if(!res.headersSent)jsonError(res,500,'Erro interno do servidor. Tente novamente.');else res.destroy();});});
-server.listen(PORT,HOST,()=>console.log(`EB Manager rodando em http://localhost:${PORT} | Grupo EB ${GROUP_ID} | Open Cloud ${OPEN_CLOUD_API_KEY?'configurada':'não configurada'} | API CDP ${ROBLOX_CDP_API_KEY?'configurada':'não configurada'} | Sessão persistente`));
+server.listen(PORT,HOST,()=>console.log(`EB Manager rodando em http://localhost:${PORT} | Grupo EB ${GROUP_ID} | Open Cloud ${OPEN_CLOUD_API_KEY?'configurada':'não configurada'} | API usuário ${ROBLOX_USERS_API_KEY?'configurada':'não configurada'} | API CDP ${ROBLOX_CDP_API_KEY?'configurada':'não configurada'} | Sessão persistente`));
 setInterval(()=>{const now=Date.now();let changed=false;for(const [id,s] of sessions){if(s.expiresAt<now){sessions.delete(id);changed=true;}}for(const [id,r] of rateLimits){if(now-r.start>30*60*1000)rateLimits.delete(id);}if(changed)savePersistedSessions();},10*60*1000).unref();

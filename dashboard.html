@@ -58,7 +58,6 @@
       <a class="shortcut" href="#cdp" data-page="Capacitação (CDP)"><span class="ico">⌛</span><span>CDP</span></a>
       <a class="shortcut" href="#entregar" data-page="Entregar Patente"><span class="ico">☑</span><span>Entregar</span></a>
       <a class="shortcut" href="#registro" data-page="Registro"><span class="ico">▤</span><span>Registro</span></a>
-      <a class="shortcut" href="#ranking" data-page="Ranking"><span class="ico">🏆</span><span>Ranking</span></a>
       <a class="shortcut" href="#acoes" data-page="Registro de Ações"><span class="ico">▤</span><span>Registro de Ações</span></a>
       <a class="shortcut" href="#regras" data-page="Regras e Documentos"><span class="ico">⚖</span><span>Regras e Documentos</span></a>
       <a class="shortcut" href="#formularios" data-page="Formulários"><span class="ico">☷</span><span>Formulários</span></a>
@@ -77,7 +76,6 @@
       <button class="group-title" type="button"><span>Quartel</span><span class="chevron">⌄</span></button>
       <div class="group-items">
         <a class="nav-tile" href="#hierarquia" data-page="Hierarquia"><span class="ico">▱</span><span>Hierarquia</span></a>
-        <a class="nav-tile" href="#ranking" data-page="Ranking"><span class="ico">🏆</span><span>Ranking</span></a>
         <a class="nav-tile" href="#estatisticas" data-page="Estatísticas"><span class="ico">▥</span><span>Estatísticas</span></a>
         <a class="nav-tile" href="#registro" data-page="Registro"><span class="ico">▤</span><span>Registro</span></a>
         <a class="nav-tile" href="#regras" data-page="Regras e Documentos"><span class="ico">⚖</span><span>Regras e Documentos</span></a>
@@ -137,7 +135,7 @@
  const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
  const sidebar=$('#sidebar'),main=$('#main'),toast=$('#toast');let toastTimer;
  function showToast(message){toast.textContent=message;toast.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.display='none',2800)}
- let currentUser=null; let rankingRefreshTimer=null;
+ let currentUser=null;
  try{const r=await fetch('/api/me',{credentials:'same-origin'});if(!r.ok){location.replace('/');return}const data=await r.json();if(!data.authenticated||!data.user){location.replace('/');return}currentUser=data.user;const cgexNav=$('#cgexNav');if(cgexNav)cgexNav.style.display=data.user.cgexAccess?'':'none';$('#userName').textContent=data.user.displayName||data.user.username||'Militar';$('#avatar').textContent=(data.user.displayName||data.user.username||'M').trim().slice(0,1).toUpperCase();const rankName=data.user.groupRole?.name||'Patente não identificada';$('#userRankLabel').textContent=rankName;$('#nextRankHint').textContent=data.user.nextRoleName?'Próxima: '+data.user.nextRoleName:(data.user.groupRole?.blocked?'Cargo protegido':'Hierarquia consultada');$('#promoRankText').textContent=data.user.groupRole?.member===true?'Sua patente atual: '+rankName+(data.user.nextRoleName?' • Próxima: '+data.user.nextRoleName:''):'Não foi possível confirmar uma patente do grupo nesta consulta.';}
  catch(err){location.replace('/');return}
  const moduleDescriptions={
@@ -146,7 +144,6 @@
   'Capacitação (CDP)':'Consulte seu progresso de CDP e, se autorizado, registre horas e o status dos militares.',
   'Entregar Patente':'Consulte a patente do militar, anexe a foto do treinamento e registre as observações para entregar a próxima patente.',
   'Registro':'Consulte registros e atividades vinculados ao seu efetivo.',
-  'Ranking':'Veja a classificação e os destaques de atividade do quartel.',
   'Registro de Ações':'Consulte o histórico de ações administrativas registradas no portal.',
   'Regras e Documentos':'Consulte diretrizes, regras internas e documentos do Exército Brasileiro Emerson.',
   'Formulários':'Acesse os formulários disponíveis para solicitações e relatórios.',
@@ -223,7 +220,7 @@
    const grid=$('#moduleGrid');if(!grid)return;
    const authorized=!!currentUser?.canPromote;
    grid.innerHTML=`
-    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. Quando a promoção for concluída, o treinamento entra automaticamente no Ranking. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 3 minutos.</div>
+    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 3 minutos.</div>
     ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Os campos ficam visíveis, mas o servidor só executa a promoção quando seu cargo estiver autorizado. Configure o ID do cargo promotor em EB_PROMOTER_ROLE_IDS no Render. Não use o ID de um cargo bloqueado para receber promoção.</div>'}
     <div class="promotion-layout" style="grid-column:1/-1">
      <section class="promotion-card">
@@ -309,13 +306,6 @@
    const table=document.createElement('div');table.className='promotion-history';(d.mainRoles||[]).forEach((role,i)=>{const row=document.createElement('div');row.className='promotion-history-item';const b=document.createElement('strong');b.textContent=(i+1)+'. '+role.name;const meta=document.createElement('span');meta.textContent='Role ID: '+role.roleId+' • rank: '+role.rank;row.append(b,meta);table.append(row)});main.append(table);grid.append(main);
    (d.divisions||[]).forEach(div=>{const sec=document.createElement('section');sec.className='promotion-card';sec.style.gridColumn='1/-1';const title=document.createElement('h3');title.textContent=div.name+' • Grupo '+div.groupId;sec.append(title);const list=document.createElement('div');list.className='promotion-history';(div.roles||[]).forEach((role,i)=>{const row=document.createElement('div');row.className='promotion-history-item';const b=document.createElement('strong');b.textContent=(i+1)+'. '+role.name;const meta=document.createElement('span');meta.textContent='Role ID: '+role.roleId+' • rank: '+role.rank;row.append(b,meta);list.append(row)});sec.append(list);grid.append(sec)});
   }catch(e){grid.innerHTML=cardMessage(e.message,'error')}
- }
- async function renderRankingModule(){
-  if(rankingRefreshTimer){clearInterval(rankingRefreshTimer);rankingRefreshTimer=null;}
-  const grid=$('#moduleGrid');grid.innerHTML=`<section class="promotion-card" style="grid-column:1/-1"><h3>Ranking de treinamentos</h3><p>Atualização automática a cada 60 segundos.</p><div id="rankingUpdated" style="margin:8px 0;color:#ddd">Carregando ranking...</div><div id="rankingTable" class="promotion-history"></div></section>`;
-  if(currentUser?.canManageStaff){const form=document.createElement('section');form.className='promotion-card';form.style.gridColumn='1/-1';form.innerHTML=`<h3>Registrar treinamento concluído</h3><div class="promotion-field"><label for="rankUser">Nome de usuário Roblox</label><input id="rankUser" type="text" autocomplete="off" placeholder="Nome de usuário do militar"></div><div class="promotion-field"><label for="rankTrainingName">Nome do treinamento</label><input id="rankTrainingName" type="text" placeholder="Ex.: Treinamento de formação"></div><div class="promotion-field"><label for="rankTrainingNotes">Observações</label><textarea id="rankTrainingNotes" placeholder="Observações do treinamento"></textarea></div><button class="promotion-button promotion-submit" id="rankAddTraining" type="button">REGISTRAR TREINAMENTO</button><div id="rankTrainingMsg" class="promotion-message" role="status"></div>`;grid.append(form);$('#rankAddTraining').addEventListener('click',async()=>{const btn=$('#rankAddTraining'),msg=$('#rankTrainingMsg');btn.disabled=true;btn.textContent='REGISTRANDO...';try{const d=await apiPost('/api/trainings/record',{username:$('#rankUser').value.trim(),trainingName:$('#rankTrainingName').value,observations:$('#rankTrainingNotes').value});msg.textContent=d.message;msg.className='promotion-message visible ok';$('#rankUser').value='';$('#rankTrainingName').value='';$('#rankTrainingNotes').value='';await loadRanking();}catch(e){msg.textContent=e.message;msg.className='promotion-message visible error';}finally{btn.disabled=false;btn.textContent='REGISTRAR TREINAMENTO';}})}
-  async function loadRanking(){const table=$('#rankingTable');if(!table)return;try{const r=await fetch('/api/ranking',{credentials:'same-origin'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Erro ao consultar ranking');table.replaceChildren();const updated=$('#rankingUpdated');if(updated)updated.textContent=`${d.totalTrainings||0} treinamentos registrados • Atualizado ${new Date(d.updatedAt).toLocaleTimeString('pt-BR')}`;if(!(d.ranking||[]).length){table.textContent='Nenhum treinamento foi registrado ainda.';return;}d.ranking.forEach(item=>{const row=document.createElement('div');row.className='promotion-history-item';const b=document.createElement('strong');b.textContent=`${item.position}º lugar • ${item.username} — ${item.count} treinamento(s)`;const meta=document.createElement('span');meta.textContent='Último treinamento: '+(item.lastTrainingAt?new Date(item.lastTrainingAt).toLocaleString('pt-BR'):'—');row.append(b,meta);table.append(row)});}catch(e){table.textContent=e.message;}}
-  await loadRanking();rankingRefreshTimer=setInterval(()=>{if(document.querySelector('#rankingTable'))loadRanking();},60000);
  }
  function populateJoinNomenclature(selectEl, groupId, config) {
   if (!selectEl) return;
@@ -421,7 +411,6 @@
 
  function activatePage(page,home){
   $$('.main-link,.shortcut,.nav-tile,.action-button,.gold-button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
-  if(rankingRefreshTimer && page!=='Ranking'){clearInterval(rankingRefreshTimer);rankingRefreshTimer=null;}
   if(home||page==='Início'){$('#homeContent').style.display='block';$('#moduleContent').classList.remove('visible');$('#pageHeading').textContent='Início';$('#pageDescription').textContent=moduleDescriptions['Início'];if(window.innerWidth<=760){sidebar.classList.add('mobile-hidden');main.classList.add('mobile-open')}return}
   $('#homeContent').style.display='none';$('#moduleContent').classList.add('visible');$('#moduleHeading').textContent=page;$('#moduleDescription').textContent=moduleDescriptions[page]||'Esta área faz parte do portal EB Manager. As funções administrativas precisam ser vinculadas às permissões do servidor.';
   const items={
@@ -435,7 +424,6 @@
   if(page==='Entregar Patente'){renderPromotionModule();}
   else if(page==='Registro de Ações'){renderPromotionModuleHistoryOnly();}
   else if(page==='Capacitação (CDP)'){renderCdpModule();}
-  else if(page==='Ranking'){renderRankingModule();}
   else if(page==='Hierarquia'){renderHierarchyModule();}
   else if(page==='Promoção por Divisões'){renderDivisionPromotionModule();}
   else if(page==='Painel CDE'){renderCdeModule();}
