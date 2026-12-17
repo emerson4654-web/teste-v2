@@ -217,13 +217,13 @@
    const grid=$('#moduleGrid');if(!grid)return;
    const authorized=!!currentUser?.canPromote;
    grid.innerHTML=`
-    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, e aplica o intervalo global de 3 minutos.</div>
+    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um ou vários militares de uma vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. O servidor consulta a patente no grupo <strong>13616747</strong>, e aplica o intervalo global de 3 minutos.</div>
     ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Somente militares com patente de Aspirante a Oficial ou acima no grupo EB podem entregar patente. O site confere seu cargo direto no grupo do Roblox.</div>'}
     <div class="promotion-layout" style="grid-column:1/-1">
      <section class="promotion-card">
       <h3>Registrar treinamento e entregar patente</h3>
       <div class="promotion-field"><label for="militaryUsername">Nome de usuário do militar</label><div class="promotion-row"><input id="militaryUsername" type="text" placeholder="Ex.: NomeDoMilitar" autocomplete="off"><button class="promotion-button secondary" id="addMilitary" type="button">+ Adicionar militar</button></div></div>
-      <div class="promotion-field"><label>Militar adicionado (1 por intervalo de 3 minutos)</label><div class="promotion-list" id="promotionTargets"><div class="empty-history">Nenhum militar adicionado ainda.</div></div></div>
+      <div class="promotion-field"><label>Militares adicionados (até 10 por lote; o intervalo de 3 minutos começa depois de promover)</label><div class="promotion-list" id="promotionTargets"><div class="empty-history">Nenhum militar adicionado ainda.</div></div></div>
       <div class="promotion-field"><label for="trainingPhoto">Foto do treinamento (obrigatória)</label><input id="trainingPhoto" type="file" accept="image/jpeg,image/png,image/webp"><div id="trainingPreview" class="promotion-preview"><img id="trainingPreviewImg" alt="Prévia da foto do treinamento"><small id="trainingPhotoInfo"></small></div></div>
       <div class="promotion-field"><label for="promotionObservations">Observações do treinamento</label><textarea id="promotionObservations" placeholder="Descreva o treinamento, o desempenho dos militares e outras observações..."></textarea></div>
       <button class="promotion-button promotion-submit" id="submitPromotion" type="button">REGISTRAR TREINO E PROMOVER</button>
@@ -235,7 +235,7 @@
     <section class="promotion-card" style="grid-column:1/-1;margin-top:15px"><h3>Últimas entregas de patente</h3><div id="promotionHistory" class="promotion-history"></div></section>`;
    $('#addMilitary').addEventListener('click',async()=>{
      const input=$('#militaryUsername');const username=input.value.trim();if(!username){setPromotionMessage('Digite o nome de usuário do militar.','error');return;}
-     if(promotionTargets.length>=1){setPromotionMessage('O intervalo global é de 3 minutos: promova um militar por vez.','error');return;}
+     if(promotionTargets.length>=10){setPromotionMessage('Máximo de 10 militares por lote.','error');return;}
      const button=$('#addMilitary');button.disabled=true;button.textContent='Consultando...';
      try{
        const d=await apiPost('/api/promotions/lookup',{username});

@@ -26,7 +26,7 @@ const SESSION_TTL = 10 * 365 * 24 * 60 * 60 * 1000;
 const CHALLENGE_TTL = 10 * 60 * 1000;
 const MAX_JSON_BYTES = 1.25 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 600 * 1024;
-const MAX_TARGETS = 1;
+const MAX_TARGETS = 10; // promoção em lote: até 10 militares por envio
 const STORE_PATH = path.join(DATA_DIR, 'promocoes.json');
 const CARGO_PATH = path.join(ROOT, 'cargos_eb.json');
 const DIVISIONS_CONFIG_PATH = path.join(ROOT, 'divisoes.json');
@@ -158,6 +158,7 @@ function roleRankOf(roleId) {
 }
 let lastPromotionAt = Number(loadJsonFile(COOLDOWN_PATH, {lastPromotionAt:0}).lastPromotionAt || 0);
 let promotionInProgress = false;
+let promotionBatchInProgress = false;
 
 function normalizeName(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 function send(res, status, data, headers={}) {
@@ -549,14 +550,14 @@ async function getTargetPromotionState(userId) {
   const next = nextPromotionRole(info);
   return {profile,info,current,next};
 }
-async function performPromotion(actor, targetState) {
+async function performPromotion(actor, targetState, {skipCooldown=false}={}) {
   if (promotionInProgress) throw new Error('Outra promoção está sendo processada. Aguarde e tente novamente.');
   promotionInProgress = true;
   try {
     const {profile,info,current,next} = targetState;
     if (Number(profile.id) === Number(actor.id)) throw new Error('Você não pode promover a própria conta.');
     const cooldownRemaining = 3*60*1000 - (Date.now() - lastPromotionAt);
-    if (lastPromotionAt && cooldownRemaining > 0) {
+    if (!skipCooldown && lastPromotionAt && cooldownRemaining > 0) {
       const mins = Math.ceil(cooldownRemaining/60000);
       throw new Error(`Intervalo global de promoções ativo. Aguarde aproximadamente ${mins} minuto(s) antes de promover outra pessoa.`);
     }
@@ -953,18 +954,24 @@ async function route(req, res) {
     let body; try { body = await readJson(req, MAX_JSON_BYTES); } catch (e) { return jsonError(res,400,e.message); }
     const ids = Array.isArray(body.militaryIds) ? [...new Set(body.militaryIds.map(v => Number(v)).filter(v => Number.isSafeInteger(v) && v > 0))] : [];
     if (!ids.length) return jsonError(res,400,'Adicione pelo menos um militar antes de promover.');
-    if (ids.length > MAX_TARGETS) return jsonError(res,400,'O intervalo global é de 3 minutos: promova apenas um militar por envio.');
+    if (ids.length > MAX_TARGETS) return jsonError(res,400,`Envie no máximo ${MAX_TARGETS} militares por lote.`);
     const observations = typeof body.observations === 'string' ? body.observations.trim() : '';
     if (!observations) return jsonError(res,400,'Escreva as observações do treinamento antes de promover.');
     let photo;
     try { photo = photoDataFromRequest(body.photoDataUrl); }
     catch (e) { return jsonError(res,400,e.message); }
     if (!photo) return jsonError(res,400,'A foto do treinamento é obrigatória. Anexe a comprovação antes de promover.');
+    // Lote: o intervalo de 3 minutos é conferido uma vez antes do envio e começa a contar depois do lote.
+    const batchCooldownRemaining = 3*60*1000 - (Date.now() - lastPromotionAt);
+    if (lastPromotionAt && batchCooldownRemaining > 0) return jsonError(res,429,`Intervalo global de promoções ativo. Aguarde aproximadamente ${Math.ceil(batchCooldownRemaining/60000)} minuto(s) antes de promover.`);
+    if (promotionBatchInProgress) return jsonError(res,409,'Outro lote de promoções está sendo processado. Aguarde e tente novamente.');
+    promotionBatchInProgress = true;
+    try {
     const batch = {id:crypto.randomUUID(),createdAt:new Date().toISOString(),promoter:{id:current.session.user.id,username:current.session.user.username,displayName:current.session.user.displayName,role:current.session.user.groupRole?.name || 'Não identificada'},observations,photoDataUrl:photo?.dataUrl || null,photoMime:photo?.mime || null,photoBytes:photo?.bytes || 0,results:[]};
     for (const userId of ids) {
       try {
         const targetState = await getTargetPromotionState(userId);
-        const result = await performPromotion(current.session.user, targetState);
+        const result = await performPromotion(current.session.user, targetState, {skipCooldown:true});
         batch.results.push(result);
         // Uma promoção concluída por este formulário também conta como um treinamento no Ranking.
         if (result.status === 'success') {
@@ -998,6 +1005,7 @@ async function route(req, res) {
     const discordReport = successCount ? await sendPromotionReportToDiscord(batch, photo) : {sent:false};
     if (successCount && !discordReport.sent) console.error('Relatório de promoção não enviado ao Discord:', discordReport.reason);
     return send(res,successCount ? 200 : 400,{ok:successCount > 0,successCount,discordReportSent:!!discordReport.sent,discordReportError:discordReport.sent ? null : (discordReport.reason || null),total:batch.results.length,results:batch.results.map(r=>({userId:r.userId,username:r.username,displayName:r.displayName,fromRole:r.fromRole || null,toRole:r.toRole || null,status:r.status,message:r.message})),recordSaved:true,photoAttached:!!batch.photoDataUrl});
+    } finally { promotionBatchInProgress = false; }
   }
   if (req.method === 'GET' && pathname === '/api/promotions/history') {
     const current = requireAuthenticated(req, res); if (!current) return;
