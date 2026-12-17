@@ -550,7 +550,7 @@ async function performPromotion(actor, targetState) {
     if (requiredHours != null && creditedHours < requiredHours) {
       throw new Error(`Este militar precisa completar ${formatHours(requiredHours)} hora(s) de CDP na patente atual; possui ${formatHours(creditedHours)} hora(s).`);
     }
-    const cooldownRemaining = 30*60*1000 - (Date.now() - lastPromotionAt);
+    const cooldownRemaining = 3*60*1000 - (Date.now() - lastPromotionAt);
     if (lastPromotionAt && cooldownRemaining > 0) {
       const mins = Math.ceil(cooldownRemaining/60000);
       throw new Error(`Intervalo global de promoções ativo. Aguarde aproximadamente ${mins} minuto(s) antes de promover outra pessoa.`);
@@ -827,7 +827,7 @@ async function promoteInDivision(actor, targetUsername, division) {
     if (profile.id === Number(actor.id)) throw new Error('Você não pode promover a própria conta.');
     const cdp = getCdpRecord(profile.id);
     if (cdp.inCdp) throw new Error(`${profile.username} está Em CDP e não pode receber promoção.`);
-    const cooldownRemaining = 30*60*1000 - (Date.now()-lastPromotionAt);
+    const cooldownRemaining = 3*60*1000 - (Date.now()-lastPromotionAt);
     if (lastPromotionAt && cooldownRemaining > 0) throw new Error(`O intervalo global está ativo. Aguarde ${Math.ceil(cooldownRemaining/60000)} minuto(s).`);
     const membershipInfo = await getUserRolesInGroup(profile.id,division.groupId);
     if (!membershipInfo.member) throw new Error(`${profile.username} ainda não é membro de ${division.code}.`);
@@ -1005,7 +1005,7 @@ async function route(req, res) {
     let body; try { body = await readJson(req, MAX_JSON_BYTES); } catch (e) { return jsonError(res,400,e.message); }
     const ids = Array.isArray(body.militaryIds) ? [...new Set(body.militaryIds.map(v => Number(v)).filter(v => Number.isSafeInteger(v) && v > 0))] : [];
     if (!ids.length) return jsonError(res,400,'Adicione pelo menos um militar antes de promover.');
-    if (ids.length > MAX_TARGETS) return jsonError(res,400,'O intervalo global é de 30 minutos: promova apenas um militar por envio.');
+    if (ids.length > MAX_TARGETS) return jsonError(res,400,'O intervalo global é de 3 minutos: promova apenas um militar por envio.');
     const observations = typeof body.observations === 'string' ? body.observations.trim() : '';
     if (!observations) return jsonError(res,400,'Escreva as observações do treinamento antes de promover.');
     let photo;
@@ -1101,7 +1101,7 @@ async function route(req, res) {
     if (!validUsername(username)) return jsonError(res,400,'Digite o nome de usuário Roblox exato, sem @.');
     if (!CGEX_ASSIGNABLE_ROLE_ID_SET.has(roleId)) return jsonError(res,400,'Selecione uma patente permitida entre Recruta e Marechal. Vice Presidente e Presidente são pulados.');
     if (promotionInProgress) return jsonError(res,429,'Outra alteração de patente está em andamento. Tente novamente em instantes.');
-    const remaining = 30 * 60 * 1000 - (Date.now() - lastPromotionAt);
+    const remaining = 3*60*1000 - (Date.now() - lastPromotionAt);
     if (lastPromotionAt && remaining > 0) return jsonError(res,429,`Intervalo global de promoções ativo. Aguarde aproximadamente ${Math.ceil(remaining/60000)} minuto(s).`);
     promotionInProgress = true;
     try {
@@ -1182,7 +1182,7 @@ async function route(req, res) {
     const targetRole=division.roles.find(r=>String(r.roleId)===roleId);
     if (!targetRole || !allowed.some(r=>String(r.roleId)===roleId)) return jsonError(res,403,'O CDE pode atribuir apenas cargos até Dono, inclusive, nessa divisão.');
     if (promotionInProgress) return jsonError(res,429,'Outra promoção está sendo processada. Tente novamente após alguns instantes.');
-    const cdeCooldownRemaining = 30*60*1000 - (Date.now()-lastPromotionAt);
+    const cdeCooldownRemaining = 3*60*1000 - (Date.now()-lastPromotionAt);
     if (lastPromotionAt && cdeCooldownRemaining > 0) return jsonError(res,429,`Intervalo global de promoção ativo. Aguarde aproximadamente ${Math.ceil(cdeCooldownRemaining/60000)} minuto(s).`);
     promotionInProgress = true;
     try {

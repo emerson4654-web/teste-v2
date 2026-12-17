@@ -223,13 +223,13 @@
    const grid=$('#moduleGrid');if(!grid)return;
    const authorized=!!currentUser?.canPromote;
    grid.innerHTML=`
-    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. Quando a promoção for concluída, o treinamento entra automaticamente no Ranking. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 30 minutos.</div>
+    <div class="promotion-intro" style="grid-column:1/-1">Registre o treinamento e promova um militar por vez. Informe o usuário do Roblox, anexe a foto e escreva as observações. Quando a promoção for concluída, o treinamento entra automaticamente no Ranking. O servidor consulta a patente no grupo <strong>13616747</strong>, verifica o CDP e aplica o intervalo global de 3 minutos.</div>
     ${authorized?'':'<div class="promotion-config-warning" style="grid-column:1/-1">Os campos ficam visíveis, mas o servidor só executa a promoção quando seu cargo estiver autorizado. Configure o ID do cargo promotor em EB_PROMOTER_ROLE_IDS no Render. Não use o ID de um cargo bloqueado para receber promoção.</div>'}
     <div class="promotion-layout" style="grid-column:1/-1">
      <section class="promotion-card">
       <h3>Registrar treinamento e entregar patente</h3>
       <div class="promotion-field"><label for="militaryUsername">Nome de usuário do militar</label><div class="promotion-row"><input id="militaryUsername" type="text" placeholder="Ex.: NomeDoMilitar" autocomplete="off"><button class="promotion-button secondary" id="addMilitary" type="button">+ Adicionar militar</button></div></div>
-      <div class="promotion-field"><label>Militar adicionado (1 por intervalo de 30 minutos)</label><div class="promotion-list" id="promotionTargets"><div class="empty-history">Nenhum militar adicionado ainda.</div></div></div>
+      <div class="promotion-field"><label>Militar adicionado (1 por intervalo de 3 minutos)</label><div class="promotion-list" id="promotionTargets"><div class="empty-history">Nenhum militar adicionado ainda.</div></div></div>
       <div class="promotion-field"><label for="trainingPhoto">Foto do treinamento (opcional)</label><input id="trainingPhoto" type="file" accept="image/jpeg,image/png,image/webp"><div id="trainingPreview" class="promotion-preview"><img id="trainingPreviewImg" alt="Prévia da foto do treinamento"><small id="trainingPhotoInfo"></small></div></div>
       <div class="promotion-field"><label for="promotionObservations">Observações do treinamento</label><textarea id="promotionObservations" placeholder="Descreva o treinamento, o desempenho dos militares e outras observações..."></textarea></div>
       <button class="promotion-button promotion-submit" id="submitPromotion" type="button">REGISTRAR TREINO E PROMOVER</button>
@@ -241,7 +241,7 @@
     <section class="promotion-card" style="grid-column:1/-1;margin-top:15px"><h3>Últimas entregas de patente</h3><div id="promotionHistory" class="promotion-history"></div></section>`;
    $('#addMilitary').addEventListener('click',async()=>{
      const input=$('#militaryUsername');const username=input.value.trim();if(!username){setPromotionMessage('Digite o nome de usuário do militar.','error');return;}
-     if(promotionTargets.length>=1){setPromotionMessage('O intervalo global é de 30 minutos: promova um militar por vez.','error');return;}
+     if(promotionTargets.length>=1){setPromotionMessage('O intervalo global é de 3 minutos: promova um militar por vez.','error');return;}
      const button=$('#addMilitary');button.disabled=true;button.textContent='Consultando...';
      try{
        const d=await apiPost('/api/promotions/lookup',{username});
@@ -399,7 +399,7 @@
     <div class="promotion-field"><label for="cgexTargetRole">Patente que será atribuída</label><select id="cgexTargetRole"><option value="">Carregando patentes...</option></select></div>
     <button class="promotion-button promotion-submit" id="cgexAssignRole" type="button">ATRIBUIR PATENTE</button>
     <div class="promotion-message" id="cgexAssignMessage" role="status" aria-live="polite"></div>
-    <div class="promotion-config-warning">Regras: acesso apenas para CGEx, Sub Criador ou Criador no grupo EB; militar em CDP não pode receber alteração; intervalo global de 30 minutos entre alterações. A chave Open Cloud precisa permitir atribuir e remover cargos no grupo.</div>`;
+    <div class="promotion-config-warning">Regras: acesso apenas para CGEx, Sub Criador ou Criador no grupo EB; militar em CDP não pode receber alteração; intervalo global de 3 minutos entre alterações. A chave Open Cloud precisa permitir atribuir e remover cargos no grupo.</div>`;
    grid.append(form);
    const select=$('#cgexTargetRole');select.replaceChildren();
    (data.roles||[]).forEach(role=>{const opt=document.createElement('option');opt.value=String(role.roleId);opt.textContent=role.name;select.append(opt)});
